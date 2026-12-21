@@ -67,7 +67,8 @@ const props = defineProps({
   compact: { type: Boolean, default: false },
 })
 
-// Share the UTC grouping between the chart and its export.
+const pad = (value) => String(value).padStart(2, '0')
+
 const rows = computed(() => {
   const counts = new Map()
   for (const answer of props.taskAnswers) {
@@ -76,7 +77,7 @@ const rows = computed(() => {
     const date = new Date(timestamp)
     if (Number.isNaN(date.getTime())) continue
 
-    const day = date.toISOString().split('T')[0]
+    const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
     counts.set(day, (counts.get(day) ?? 0) + 1)
   }
 

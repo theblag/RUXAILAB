@@ -62,13 +62,35 @@ function readBlob(blob) {
   })
 }
 
+// The timeline groups by the viewer's local day. Jest ignores TZ changes made
+// at runtime, so simulate a fixed UTC offset for the local date getters the
+// component reads; the tests then behave the same on any machine or CI.
+const inZone = (offsetMinutes) => {
+  const shifted = (date) =>
+    new Date(Date.prototype.getTime.call(date) + offsetMinutes * 60_000)
+  jest
+    .spyOn(Date.prototype, 'getFullYear')
+    .mockImplementation(function () {
+      return shifted(this).getUTCFullYear()
+    })
+  jest.spyOn(Date.prototype, 'getMonth').mockImplementation(function () {
+    return shifted(this).getUTCMonth()
+  })
+  jest.spyOn(Date.prototype, 'getDate').mockImplementation(function () {
+    return shifted(this).getUTCDate()
+  })
+}
+const INDIA = 330
+const SAO_PAULO = -180
+
 describe('AnswersTimeline', () => {
-  it('downloads the same UTC dates and counts as the chart, including older results', async () => {
+  it('downloads the same local dates and counts as the chart, including older results', async () => {
+    inZone(INDIA)
     const wrapper = mountTimeline([
       { lastUpdate: '2026-06-18T00:10:00+05:30' },
       { lastUpdate: Date.parse('2026-02-01T00:00:00Z') },
+      { lastUpdate: '2026-06-17T12:00:00Z' },
       { lastUpdate: '2026-06-17T23:59:59Z' },
-      { lastUpdate: '2026-06-18T00:00:00Z' },
       { lastUpdate: 'invalid' },
       {},
     ])
@@ -78,15 +100,33 @@ describe('AnswersTimeline', () => {
       '06/17/2026',
       '06/18/2026',
     ])
-    expect(line.props('data').datasets[0].data).toEqual([1, 2, 1])
+    expect(line.props('data').datasets[0].data).toEqual([1, 1, 2])
 
     await wrapper.get('button.export').trigger('click')
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     const [blob] = createObjectURL.mock.calls[0]
     await expect(readBlob(blob)).resolves.toBe(
-      'Date,Number of Answers\n2026-02-01,1\n2026-06-17,2\n2026-06-18,1',
+      'Date,Number of Answers\n2026-02-01,1\n2026-06-17,1\n2026-06-18,2',
     )
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:timeline')
+    wrapper.unmount()
+  })
+
+  it('puts an answer from just after local midnight on the local day, as Progress does', () => {
+    inZone(INDIA)
+    // 00:34 on Dec 20 in India is still Dec 19 in UTC.
+    const wrapper = mountTimeline([{ lastUpdate: '2026-12-20T00:34:00+05:30' }])
+    const line = wrapper.findComponent({ name: 'Line' })
+    expect(line.props('data').labels).toEqual(['12/20/2026'])
+    wrapper.unmount()
+  })
+
+  it('puts a late-evening answer on the local day west of UTC', () => {
+    inZone(SAO_PAULO)
+    // 22:00 on Dec 19 in São Paulo is already Dec 20 in UTC.
+    const wrapper = mountTimeline([{ lastUpdate: '2026-12-20T01:00:00Z' }])
+    const line = wrapper.findComponent({ name: 'Line' })
+    expect(line.props('data').labels).toEqual(['12/19/2026'])
     wrapper.unmount()
   })
 
