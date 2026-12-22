@@ -94,8 +94,28 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() ||
         (signedIn() && request.auth.uid == userId);
 
+      // Staff notify other accounts (invites, session invites), so anyone signed
+      // in may create one; only the recipient or a super admin can read or delete it.
       match /notifications/{notificationId} {
-        allow read, write, delete: if signedIn()
+        function isRecipient() {
+          return signedIn() && request.auth.uid == userId;
+        }
+
+        function hasInAppLink() {
+          let link = request.resource.data.get('redirectsTo', null);
+          return link == null || (
+            link is string &&
+            link.matches("/[A-Za-z0-9._~!$&'()*+,;=:@%/?#-]*") &&
+            !link.matches("//.*")
+          );
+        }
+
+        allow create: if signedIn() && hasInAppLink();
+        allow read: if isRecipient() || isSuperAdmin();
+        allow update: if isRecipient() &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['read', 'readAt']);
+        allow delete: if isRecipient() || isSuperAdmin();
       }
     }
 
@@ -288,8 +308,37 @@ service cloud.firestore {
       );
       allow write: if false;
     }
-    match /calibrations/{document=**} {
-      allow read, write: if authenticated();
+    match /calibrations/{calibrationId} {
+      function canReadStudyCalibration() {
+        let studyId = resource.data.get('studyId', null);
+        return signedIn() && studyId is string &&
+          exists(/databases/$(database)/documents/tests/$(studyId)) &&
+          (isAdmin(get(/databases/$(database)/documents/tests/$(studyId)).data) ||
+            roleFor(get(/databases/$(database)/documents/tests/$(studyId)).data) in [3, 4]);
+      }
+
+      allow read: if authenticated() &&
+        (resource.data.get('userId', null) == request.auth.uid ||
+          canReadStudyCalibration());
+      allow create: if signedIn() &&
+        request.resource.data.get('source', null) == 'standalone' &&
+        request.resource.data.get('userId', null) == request.auth.uid &&
+        request.resource.data.get('studyId', null) == null;
+      allow update: if signedIn() &&
+        resource.data.get('source', null) == 'standalone' &&
+        resource.data.get('studyId', null) == null &&
+        resource.data.get('userId', null) == request.auth.uid &&
+        request.resource.data.get('updatedAt', null) == request.time &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'calibName', 'pointNumber', 'samplePerPoint', 'radius', 'offset',
+          'backgroundColor', 'pointColor', 'customColors', 'models', 'blinkFilter',
+          'leftEyeTreshold', 'rightEyeTreshold', 'index', 'msPerCapture',
+          'pattern', 'mockPattern', 'threshold', 'fromDashboard', 'runtime',
+          'modelComparison', 'updatedAt'
+        ]);
+      allow delete: if signedIn() &&
+        resource.data.get('source', null) == 'standalone' &&
+        resource.data.get('userId', null) == request.auth.uid;
     }
     // Invitation tokens grant study access, so only trusted functions read
     // or write them (validateInvite / resolveInvite check a token).
