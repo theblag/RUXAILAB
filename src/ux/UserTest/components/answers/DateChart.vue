@@ -185,14 +185,14 @@ watch(
   [() => props.rows, intlLocale],
   ([rows, locale]) => {
     const counts = rows.map(([, count]) => count)
-    chartData.value.labels = rows.map(([day]) => {
-      const [year, month, date] = day.split('-').map(Number)
-      return new Date(year, month - 1, date).toLocaleDateString(locale, {
+    chartData.value.labels = rows.map(([day]) =>
+      new Date(day).toLocaleDateString(locale, {
         day: '2-digit',
         month: '2-digit',
         year: 'numeric',
-      })
-    })
+        timeZone: 'UTC',
+      }),
+    )
     chartData.value.datasets[0].data = counts
     chartOptions.value.scales.y.suggestedMax = Math.max(0, ...counts) + 1
     chartKey.value++
